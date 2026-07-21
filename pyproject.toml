@@ -1,14 +1,14 @@
 [tool.poetry]
 name = "hummable"
-version = "0.1.0"
+version = "0.2.0"
 description = "Bluetooth BLE for Human Beings"
 authors = ["Daniel Fett <fett@danielfett.de>"]
 readme = "README.md"
 packages = [{include = "hummable"}]
 
 [tool.poetry.dependencies]
-python = ">=3.7,<4.0"
-bleak = ">=0.19.5,<0.20.0"
+python = ">=3.10,<4.0"
+bleak = ">=3.0.2,<4.0.0"
 
 [build-system]
 requires = ["poetry-core"]

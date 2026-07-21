@@ -15,6 +15,7 @@ class BLEDevice:
         self.output_callback = lambda data: output_callback(self.device, data)
         self.log = logging.getLogger(f"Device {device.name}")
         self.log.setLevel(logging.DEBUG)
+        self.characteristics = []
 
     @classmethod
     def filter(cls, device):
@@ -30,16 +31,28 @@ class BLEDevice:
     def disconnect_callback(self, client):
         self.output_callback((None, "status", {"connected": 0}))
         self.log.info(f"Disconnected!")
+        # Cancel characteristic tasks immediately. Otherwise, tasks that are
+        # asleep between periodic reads (which can be up to an hour apart)
+        # won't notice the disconnect until they wake up and try to use the
+        # dead client - an operation that can hang rather than raise on the
+        # BlueZ backend. That would keep run() (and this device's slot in
+        # the scanner) alive long after the link is gone, blocking any
+        # reconnection attempt.
+        for c in self.characteristics:
+            c.task.cancel()
 
     async def run(self):
         self.log.info("Starting...")
-        characteristics = []
+        self.characteristics = []
         try:
 
-            # connect to device
+            # Connect using the BLEDevice found by our own scanner rather
+            # than its address, so bleak doesn't run its own independent
+            # discovery scan internally - which would compete with our
+            # scanner for the adapter and is called out in bleak's own docs
+            # as problematic when connecting to multiple devices.
             async with BleakClient(
-                self.device.address,
-                loop=self.loop,
+                self.device,
                 disconnected_callback=self.disconnect_callback,
             ) as client:
                 # read device name
@@ -69,18 +82,20 @@ class BLEDevice:
                         for c in self.CHARACTERISTICS:
                             if c.UUID == characteristic.uuid:
                                 # create characteristic
-                                characteristics.append(
+                                self.characteristics.append(
                                     c(client, self.log, self.output_callback)
                                 )
                                 break
 
                 # wait for all tasks of all characteristics to finish
                 await asyncio.gather(
-                    *[c.task for c in characteristics], return_exceptions=True
+                    *[c.task for c in self.characteristics], return_exceptions=True
                 )
         except CancelledError:
             self.log.info("Cancelled")
+        except Exception as e:
+            self.log.warning(f"Connection attempt failed: {e!r}")
         finally:
-            for c in characteristics:
+            for c in self.characteristics:
                 c.task.cancel()
             self.output_callback((None, "status", {"connected": 0}))

@@ -1,6 +1,11 @@
 import asyncio
 from concurrent.futures import CancelledError
 
+# Bounds GATT read/notify D-Bus calls. On the BlueZ backend, an operation on
+# a connection that has already died silently can hang instead of raising,
+# so every I/O call below is wrapped in asyncio.wait_for() with this timeout.
+GATT_OPERATION_TIMEOUT = 30
+
 
 class Characteristic:
     UUID = ""
@@ -29,7 +34,9 @@ class ReadPeriodicCharacteristic(Characteristic):
         try:
             while True:
                 # read characteristic
-                data = await self.client.read_gatt_char(self.UUID)
+                data = await asyncio.wait_for(
+                    self.client.read_gatt_char(self.UUID), GATT_OPERATION_TIMEOUT
+                )
                 self.log.debug(
                     f"Read {self.UUID}: {' '.join(f'{b:02x}' for b in data)}"
                 )
@@ -62,7 +69,10 @@ class NotifiedCharacteristic(Characteristic):
         self.log.debug(f"Subscribing to notifications of {self.UUID}")
         # subscribe to notifications
         try:
-            await self.client.start_notify(self.UUID, self.notify_callback)
+            await asyncio.wait_for(
+                self.client.start_notify(self.UUID, self.notify_callback),
+                GATT_OPERATION_TIMEOUT,
+            )
         except Exception as e:
             self.log.exception("Error subscribing to notifications")
             return
@@ -72,7 +82,12 @@ class NotifiedCharacteristic(Characteristic):
                 await asyncio.sleep(1.0)
         except CancelledError:
             self.log.debug("Task cancelled")
-            await self.client.stop_notify(self.UUID)
+            try:
+                await asyncio.wait_for(
+                    self.client.stop_notify(self.UUID), GATT_OPERATION_TIMEOUT
+                )
+            except Exception:
+                self.log.exception("Error unsubscribing from notifications")
 
     async def notify_callback(self, sender, data):
         self.log.debug(f"Received notification from {sender}: {data}")

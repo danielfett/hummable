@@ -19,10 +19,19 @@ class Scanner:
         self.log = logging.getLogger("Scanner")
 
     async def scan_and_connect(self, loop):
+        # Don't scan while a device is already connected: an active BLE scan
+        # competes for radio time with an established GATT connection and is
+        # a well-known cause of dropped links, especially on single-antenna
+        # adapters such as the Raspberry Pi's onboard Bluetooth chip. This
+        # means new devices won't be discovered while another is connected.
+        if any(not task.done() for task in self.tasks.values()):
+            self.log.debug("At least one device is already connected, skipping scan.")
+            return
+
         device_list = []
 
         # scan for devices
-        devices = await BleakScanner.discover(timeout=5.0, loop=loop)
+        devices = await BleakScanner.discover(timeout=5.0)
         for device in devices:
             self.log.debug(device.metadata)
             for k in self.known_devices:
@@ -79,7 +88,7 @@ class Scanner:
 
     def shutdown(self, _, __):
         self.log.info("Shutting down...")
-        for task in asyncio.Task.all_tasks():
+        for task in asyncio.all_tasks():
             task.cancel()
         loop = asyncio.get_running_loop()
         loop.stop()
