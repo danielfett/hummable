@@ -1,7 +1,6 @@
 import logging
 import asyncio
 from bleak import BleakClient
-from concurrent.futures import CancelledError
 
 
 class BLEDevice:
@@ -21,7 +20,9 @@ class BLEDevice:
     def filter(cls, device):
         for f in cls.FILTERS:
             if "name" in f:
-                if device.name.startswith(f["name"]):
+                # device.name is None when a device's advertisement doesn't
+                # include a local name in that particular packet
+                if device.name and device.name.startswith(f["name"]):
                     return True
             if "address" in f:
                 if device.address.startswith(f["address"]):
@@ -91,7 +92,7 @@ class BLEDevice:
                 await asyncio.gather(
                     *[c.task for c in self.characteristics], return_exceptions=True
                 )
-        except CancelledError:
+        except asyncio.CancelledError:
             self.log.info("Cancelled")
         except Exception as e:
             self.log.warning(f"Connection attempt failed: {e!r}")

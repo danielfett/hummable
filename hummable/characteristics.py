@@ -1,5 +1,4 @@
 import asyncio
-from concurrent.futures import CancelledError
 
 # Bounds GATT read/notify D-Bus calls. On the BlueZ backend, an operation on
 # a connection that has already died silently can hang instead of raising,
@@ -50,7 +49,7 @@ class ReadPeriodicCharacteristic(Characteristic):
                 # wait for 5 seconds
                 await asyncio.sleep(self.PERIOD)
 
-        except CancelledError:
+        except asyncio.CancelledError:
             self.log.debug("Task cancelled")
 
         except Exception as e:
@@ -80,7 +79,7 @@ class NotifiedCharacteristic(Characteristic):
         try:
             while True:
                 await asyncio.sleep(1.0)
-        except CancelledError:
+        except asyncio.CancelledError:
             self.log.debug("Task cancelled")
             try:
                 await asyncio.wait_for(

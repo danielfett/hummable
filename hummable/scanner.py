@@ -2,7 +2,6 @@ import asyncio
 import logging
 
 from bleak import BleakScanner, exc
-from concurrent.futures import CancelledError
 
 """
 This class searches for compatible devices and connects to them.
@@ -30,10 +29,12 @@ class Scanner:
 
         device_list = []
 
-        # scan for devices
-        devices = await BleakScanner.discover(timeout=5.0)
-        for device in devices:
-            self.log.debug(device.metadata)
+        # scan for devices; return_adv=True also gives us the advertisement
+        # data (rssi, manufacturer data, etc.) for debug logging, since
+        # BLEDevice itself no longer carries that as of bleak 3.x
+        devices_and_adv = await BleakScanner.discover(timeout=5.0, return_adv=True)
+        for device, adv_data in devices_and_adv.values():
+            self.log.debug(adv_data)
             for k in self.known_devices:
                 if k.filter(device):
                     self.log.info(f"Found device: {device.name} ({device.address})")
@@ -45,7 +46,7 @@ class Scanner:
         # ensure discovery has finished
         await asyncio.sleep(2.0)
 
-        if not devices:
+        if not devices_and_adv:
             return
 
         for cls, device in device_list:
@@ -78,10 +79,16 @@ class Scanner:
                 self.log.info("Scanning for devices...")
                 try:
                     await self.scan_and_connect(loop)
-                except exc.BleakError as e:
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    # A single bad scan cycle (BleakError, a stray
+                    # AttributeError from unexpected advertisement data,
+                    # etc.) must not take down the whole service - just log
+                    # and retry on the next cycle.
                     self.log.exception("Error scanning for devices")
                 await asyncio.sleep(self.SCAN_INTERVAL)
-        except CancelledError:
+        except asyncio.CancelledError:
             self.log.info("Stopping scan.")
             for task in self.tasks.values():
                 task.cancel()
